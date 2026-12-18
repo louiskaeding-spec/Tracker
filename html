@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MY TRACKER – Dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101512;color:#f0f5f1;font-family:Arial,sans-serif;padding:22px}
+main{max-width:950px;margin:auto}
+h1{font-size:28px;letter-spacing:-1px}
+.green{color:#22c55e}
+.muted{color:#91a197;font-size:13px}
+.panel{background:#19221c;border:1px solid #29382e;border-radius:15px;padding:19px;margin:15px 0}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.value{font-size:25px;font-weight:bold;margin:9px 0}
+input,select{background:#101812;color:white;border:1px solid #35443a;border-radius:8px;padding:12px;width:100%;margin:6px 0 12px}
+button{background:#16a34a;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:bold;cursor:pointer}
+button.delete{background:#29382e;padding:7px 10px}
+.bar{background:#303c34;height:12px;border-radius:20px;overflow:hidden;margin:12px 0}
+.bar div{background:#22c55e;height:100%;width:0}
+.entry{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid #303c34;gap:8px}
+.positive{color:#22c55e}.negative{color:#ef6464}
+@media(max-width:550px){body{padding:12px}.value{font-size:21px}}
+</style>
+</head>
+<body>
+<main>
+<h1>MY <span class="green">TRACKER.</span></h1>
+<p class="muted">Dein persönliches Gewinn-Dashboard</p>
+
+<div class="panel">
+<label>Monat auswählen</label>
+<input type="month" id="month">
+</div>
+
+<div class="grid">
+<div class="panel"><div class="muted">Monatsziel</div><div class="value" id="goalDisplay">2.400 €</div></div>
+<div class="panel"><div class="muted">Aktueller Nettogewinn</div><div class="value green" id="profit">0 €</div></div>
+<div class="panel"><div class="muted">Noch bis zum Ziel</div><div class="value" id="remaining">2.400 €</div></div>
+<div class="panel"><div class="muted">Tagesziel</div><div class="value" id="daily">77,42 €</div></div>
+</div>
+
+<div class="panel">
+<h3>Monatsfortschritt</h3>
+<div id="percent" class="green">0 %</div>
+<div class="bar"><div id="progress"></div></div>
+<div class="muted" id="progressText">0 € von 2.400 €</div>
+<hr style="border-color:#303c34;margin:18px 0">
+<div class="grid">
+<div><div class="muted">Soll bis heute</div><strong id="should">0 €</strong></div>
+<div><div class="muted">Abweichung</div><strong id="difference">0 €</strong></div>
+</div>
+</div>
+
+<div class="panel">
+<h3>Monatsziel einstellen</h3>
+<label>Dein gewünschtes Ziel in Euro</label>
+<input type="number" id="goalInput" value="2400" min="0" step="0.01">
+<button onclick="saveGoal()">Ziel speichern</button>
+<div class="grid" style="margin-top:15px">
+<div><div class="muted">Wochenziel</div><strong id="weekly">541,94 €</strong></div>
+<div><div class="muted">Tagesziel</div><strong id="daily2">77,42 €</strong></div>
+</div>
+</div>
+
+<div class="panel">
+<h3>Neue Buchung</h3>
+<label>Art der Buchung</label>
+<select id="type">
+<option value="Gewinn">Gewinn / Auszahlung</option>
+<option value="Einsatz">Wetteinsatz</option>
+<option value="Einzahlung">Einzahlung</option>
+<option value="Entnahme">Geld entnommen</option>
+</select>
+<label>Betrag in Euro</label>
+<input type="number" id="amount" placeholder="50" min="0.01" step="0.01">
+<label>Datum</label>
+<input type="date" id="date">
+<label>Notiz</label>
+<input id="note" placeholder="Optionale Beschreibung">
+<button onclick="addEntry()">+ Buchung hinzufügen</button>
+<p class="muted" id="error"></p>
+</div>
+
+<div class="panel">
+<h3>Einzahlungen & Einsätze</h3>
+<div class="grid">
+<div><div class="muted">Einzahlungen</div><div class="value" id="deposits">0 €</div></div>
+<div><div class="muted">Wetteinsätze</div><div class="value" id="stakes">0 €</div></div>
+</div>
+</div>
+
+<div class="panel">
+<h3>Buchungsverlauf</h3>
+<div id="entries"><p class="muted">Noch keine Buchungen vorhanden.</p></div>
+<button onclick="exportCSV()" style="margin-top:15px">CSV exportieren</button>
+</div>
+
+<div class="panel">
+<h3>Monatsübersicht</h3>
+<div class="muted">Anzahl Buchungen</div>
+<strong id="count">0</strong>
+<br><br>
+<div class="muted">Kontoveränderung inklusive Einzahlungen und Entnahmen</div>
+<strong id="cash">0 €</strong>
+</div>
+
+<p class="muted" style="text-align:center">MY TRACKER · Deine Daten auf diesem Gerät</p>
+</main>
+
+<script>
+const KEY="myTrackerData";
+let data={goal:2400,entries:[]};
+
+try {
+ const old=JSON.parse(localStorage.getItem(KEY));
+ if(old && Array.isArray(old.entries)) data=old;
+} catch(e){}
+
+const $=id=>document.getElementById(id);
+const money=n=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(n);
+const today=new Date();
+const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+
+$("month").value=localDay(today).slice(0,7);
+$("date").value=localDay(today);
+$("goalInput").value=data.goal;
+
+function persist(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){$("error").textContent="Speichern nicht möglich.";}
+}
+
+function saveGoal(){
+ let g=Number($("goalInput").value);
+ if(!Number.isFinite(g)||g<0){$("error").textContent="Ungültiges Ziel.";return;}
+ data.goal=g;
+ persist();
+ render();
+}
+
+function addEntry(){
+ let amount=Number($("amount").value);
+ let date=$("date").value;
+ if(!Number.isFinite(amount)||amount<=0||!date){
+ $("error").textContent="Bitte Betrag und Datum eingeben.";return;
+ }
+ data.entries.push({
+ id:Date.now()+Math.random(),
+ type:$("type").value,
+ amount,
+ date,
+ note:$("note").value.trim()
+ });
+ $("month").value=date.slice(0,7);
+ $("amount").value="";
+ $("note").value="";
+ $("error").textContent="";
+ persist();
+ render();
+}
+
+function removeEntry(id){
+ if(!confirm("Buchung wirklich löschen?"))return;
+ data.entries=data.entries.filter(e=>e.id!==id);
+ persist();render();
+}
+
+function render(){
+ const month=$("month").value;
+ const [year,mon]=month.split("-").map(Number);
+ const days=new Date(year,mon,0).getDate();
+ const now=localDay(today);
+ const current=now.slice(0,7);
+ const elapsed=month<current?days:month===current?today.getDate():0;
+ const items=data.entries.filter(e=>e.date.startsWith(month));
+ const sum=type=>items.filter(e=>e.type===type).reduce((a,e)=>a+e.amount,0);
+
+ const wins=sum("Gewinn");
+ const stakes=sum("Einsatz");
+ const deposits=sum("Einzahlung");
+ const withdrawals=sum("Entnahme");
+ const profit=wins-stakes;
+ const goal=Number(data.goal)||0;
+ const daily=goal/days;
+ const should=daily*elapsed;
+ const remaining=Math.max(0,goal-profit);
+ const pct=goal>0?profit/goal*100:0;
+
+ $("goalDisplay").textContent=money(goal);
+ $("profit").textContent=money(profit);
+ $("profit").className="value "+(profit>=0?"green":"negative");
+ $("remaining").textContent=money(remaining);
+ $("daily").textContent=money(daily);
+ $("daily2").textContent=money(daily);
+ $("weekly").textContent=money(daily*7);
+ $("percent").textContent=pct.toLocaleString("de-DE",{maximumFractionDigits:1})+" %";
+ $("progress").style.width=Math.max(0,Math.min(100,pct))+"%";
+ $("progressText").textContent=money(profit)+" von "+money(goal);
+ $("should").textContent=money(should);
+ $("difference").textContent=(profit>=should?"+":"")+money(profit-should);
+ $("difference").className=profit>=should?"positive":"negative";
+ $("deposits").textContent=money(deposits);
+ $("stakes").textContent=money(stakes);
+ $("count").textContent=items.length;
+ $("cash").textContent=money(wins+deposits-stakes-withdrawals);
+
+ const container=$("entries");
+ container.innerHTML="";
+ if(!items.length){
+ container.innerHTML='<p class="muted">Noch keine Buchungen vorhanden.</p>';
+ }else{
+ [...items].sort((a,b)=>b.date.localeCompare(a.date)).forEach(e=>{
+ const row=document.createElement("div");
+ row.className="entry";
+ const left=document.createElement("div");
+ const title=document.createElement("strong");
+ title.textContent=e.type+(e.note?" · "+e.note:"");
+ const date=document.createElement("div");
+ date.className="muted";
+ date.textContent=new Date(e.date+"T12:00:00").toLocaleDateString("de-DE");
+ left.append(title,date);
+ const right=document.createElement("div");
+ right.style.display="flex";
+ right.style.alignItems="center";
+ right.style.gap="8px";
+ const amount=document.createElement("strong");
+ amount.className=["Gewinn","Einzahlung"].includes(e.type)?"positive":"negative";
+ amount.textContent=(["Gewinn","Einzahlung"].includes(e.type)?"+":"-")+money(e.amount);
+ const del=document.createElement("button");
+ del.className="delete";
+ del.textContent="×";
+ del.onclick=()=>removeEntry(e.id);
+ right.append(amount,del);
+ row.append(left,right);
+ container.append(row);
+ });
+ }
+}
+
+function exportCSV(){
+ const items=data.entries.filter(e=>e.date.startsWith($("month").value));
+ const rows=[["Datum","Art","Betrag","Notiz"],...items.map(e=>[e.date,e.type,e.amount,e.note])];
+ const csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+ const a=document.createElement("a");
+ a.href=url;a.download="my-tracker-"+$("month").value+".csv";a.click();
+ URL.revokeObjectURL(url);
+}
+
+$("month").addEventListener("change",render);
+render();
+</script>
+</body>
+</html>
